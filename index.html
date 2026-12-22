@@ -138,6 +138,7 @@ tbody tr.sel td{background:#E1EFEA}
         <b>1. เลือกไฟล์</b>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
           <label class="f">ไฟล์ Excel (.xlsx)<input type="file" id="impFile" accept=".xlsx,.xls,.xlsm"></label>
+          <label class="f">ไฟล์นี้เป็นทะเบียนปีงบ<input type="number" id="impYear" min="2550" max="2600" style="width:110px"></label>
           <label class="f">หัวตารางอยู่แถวที่<input type="number" id="impHdr" value="2" min="1" max="20" style="width:90px"></label>
           <button class="btn p" id="impRead">อ่านไฟล์</button>
         </div>
@@ -156,7 +157,7 @@ tbody tr.sel td{background:#E1EFEA}
         <div id="impDz"></div>
         <div id="impOsm"></div>
         <div style="display:flex;flex-wrap:wrap;gap:16px;font-size:14px">
-          <label><input type="checkbox" id="impSkipDup" checked> ข้ามคนที่มีในระบบแล้ว (เลขบัตรหรือชื่อ-สกุลในหมู่เดียวกันซ้ำ)</label>
+          <label><input type="checkbox" id="impSkipDup" checked> คนที่มีในระบบแล้ว ไม่เพิ่มชื่อซ้ำ (แต่ยังบันทึกว่ามีชื่อในทะเบียนปีนี้)</label>
           <label id="impDelExWrap"><input type="checkbox" id="impDelEx" checked> ลบแถวตัวอย่าง นางสมศรี ใจดี (E00001)</label>
           <label><input type="checkbox" id="impOnlyBad"> ตารางด้านล่างแสดงเฉพาะแถวที่มีข้อสังเกต</label>
         </div>
@@ -214,6 +215,7 @@ async function loadAll(){
   DB.set={};DB['ตั้งค่า'].forEach(r=>{if(r[0])DB.set[r[0]]=r[1]||''});
   DB.pop=DB['ประชากรรายปี'].filter(r=>r[0]);
   $('who').textContent=DB.set['หน่วยบริการ']||'รพ.บางกระทุ่ม';
+  if(!$('impYear').value)$('impYear').value=DB.set['ปีงบปัจจุบัน']||'';
 }
 
 /* ---------- helpers ---------- */
@@ -401,16 +403,21 @@ function knownPrefixes(){return [...new Set([...Object.keys(DB.prefix),'นา�
 
 $('impRead').onclick=()=>{const f=$('impFile').files[0];if(!f){toast('เลือกไฟล์ก่อน');return}
   if(!window.XLSX){toast('ตัวอ่าน Excel ยังโหลดไม่เสร็จ ลองใหม่อีกครั้ง');return}
-  $('impMsg').textContent='กำลังอ่าน '+f.name+' …';const fr=new FileReader();fr.onload=()=>impLoad(fr.result,f.name);fr.readAsArrayBuffer(f)};
+  $('impMsg').textContent='กำลังอ่าน '+f.name+' …';const ym=f.name.match(/25\d\d/);if(ym&&!$('impYear').value)$('impYear').value=ym[0];const fr=new FileReader();fr.onload=()=>impLoad(fr.result,f.name);fr.readAsArrayBuffer(f)};
 function impLoad(buf,name){
   try{IMP.wb=XLSX.read(buf,{type:'array',cellDates:true})}catch(e){$('impMsg').innerHTML='<span class="bad">อ่านไฟล์ไม่ได้: '+esc(e.message)+'</span>';return}
   const hdr=Math.max(1,+$('impHdr').value||2)-1;
   IMP.sheets=IMP.wb.SheetNames.map(n=>{const ws=IMP.wb.Sheets[n],g=sheetGuess(n);let rows=0,heads=[];
-    if(ws['!ref']){const rg=XLSX.utils.decode_range(ws['!ref']);for(let c=rg.s.c;c<=rg.e.c;c++)heads.push(String(ctext(cellOf(ws,hdr,c))||''));
+    if(ws['!ref']){const rg=XLSX.utils.decode_range(ws['!ref']);for(let c=rg.s.c;c<=rg.e.c;c++){let h=String(ctext(cellOf(ws,hdr,c))||'').trim();
+        if(!h){let has=false;for(let r=hdr+1;r<=Math.min(rg.e.r,hdr+40);r++)if(ctext(cellOf(ws,r,c))){has=true;break}if(has)h='คอลัมน์ '+XLSX.utils.encode_col(c)+' (ไม่มีชื่อหัว)'}
+        heads.push(h)}
       for(let r=hdr+1;r<=rg.e.r;r++){let any=false;for(let c=rg.s.c;c<=Math.min(rg.e.c,rg.s.c+5);c++)if(ctext(cellOf(ws,r,c))){any=true;break}if(any)rows++}}
     return{name:n,on:!!g,moo:g?g.moo:'',zone:g?g.zone:'',heads,rows,hdr}});
   const hs=[];IMP.sheets.filter(s=>s.on).forEach(s=>s.heads.forEach(h=>{if(h&&!hs.some(x=>nrm(x)===nrm(h)))hs.push(h)}));IMP.headers=hs;
   IMP.map={};hs.forEach(h=>{const f=guessField(h);if(f&&!IMP.map[f])IMP.map[f]=h});
+  if(!IMP.map.prefix){const pre=knownPrefixes();const s0=IMP.sheets.find(s=>s.on);if(s0){const ws=IMP.wb.Sheets[s0.name],rg=XLSX.utils.decode_range(ws['!ref']);
+    s0.heads.forEach((h,i)=>{if(IMP.map.prefix||!h)return;let n=0,hit=0;for(let r=s0.hdr+1;r<=Math.min(rg.e.r,s0.hdr+60);r++){const v=String(ctext(cellOf(ws,r,rg.s.c+i))||'').trim();if(v){n++;if(pre.includes(v))hit++}}
+      if(n>=3&&hit/n>=0.8)IMP.map.prefix=h})}}
   $('impMsg').innerHTML='อ่านแล้ว: <b>'+esc(name)+'</b> มี '+IMP.sheets.length+' ชีต';
   renderImpSheets();$('impStep2').classList.remove('hidden');$('impStep3').classList.add('hidden');
 }
@@ -426,9 +433,10 @@ function renderImpSheets(){
 }
 $('impCheck').onclick=()=>{
   const use=IMP.sheets.filter(s=>s.on);if(!use.length){toast('เลือกอย่างน้อย 1 ชีต');return}
+  IMP.year=String(+$('impYear').value||'');if(!/^25\d\d$/.test(IMP.year)){toast('ใส่ปีงบของไฟล์นี้ เช่น 2568');return}
   if(use.some(s=>!s.moo||!s.zone)){toast('ใส่หมู่และเขตให้ครบทุกชีตที่เลือก');return}
   if(!IMP.map.fn&&!IMP.map.full){toast('ต้องจับคู่คอลัมน์ชื่อ');return}
-  const pre=knownPrefixes(),cut=cutoff();IMP.recs=[];IMP.unk={};
+  const pre=knownPrefixes(),cut={d:30,m:9,y:+IMP.year};IMP.recs=[];IMP.unk={};
   use.forEach(s=>{const ws=IMP.wb.Sheets[s.name];const rg=XLSX.utils.decode_range(ws['!ref']);
     const col={};Object.entries(IMP.map).forEach(([k,h])=>{if(h){const i=s.heads.findIndex(x=>nrm(x)===nrm(h));if(i>=0)col[k]=rg.s.c+i}});
     const g=(k,r)=>col[k]==null?null:cellOf(ws,r,col[k]);const t=(k,r)=>{const v=ctext(g(k,r));return v instanceof Date?'':String(v).trim()};
@@ -452,8 +460,8 @@ $('impCheck').onclick=()=>{
       const nt=t('note',r);if(nt)rec.note.unshift(nt);
       IMP.recs.push(rec)}});
   // duplicates
-  const realP=DB.people.filter(p=>!(p['รหัสคน']==='E00001'&&p['ชื่อ']==='สมศรี'));const ids=new Set(realP.map(p=>digits(p['เลขบัตร'])).filter(d=>d.length===13)),names=new Set(realP.map(p=>p['ชื่อ']+'|'+p['นามสกุล']+'|'+p['หมู่']+'|'+p['เขต']));
-  const seen=new Set();IMP.recs.forEach(r=>{r.dup='';if(r.id.length===13&&ids.has(r.id))r.dup='มีในระบบแล้ว (เลขบัตร)';else if(names.has(r.fn+'|'+r.ln+'|'+r.moo+'|'+r.zone))r.dup='มีในระบบแล้ว (ชื่อ)';
+  const realP=DB.people.filter(p=>!(p['รหัสคน']==='E00001'&&p['ชื่อ']==='สมศรี'));const ids=new Map(realP.filter(p=>digits(p['เลขบัตร']).length===13).map(p=>[digits(p['เลขบัตร']),p['รหัสคน']])),names=new Map(realP.map(p=>[p['ชื่อ']+'|'+p['นามสกุล']+'|'+p['หมู่']+'|'+p['เขต'],p['รหัสคน']]));
+  const seen=new Set();IMP.recs.forEach(r=>{r.dup='';r.match='';const nk=r.fn+'|'+r.ln+'|'+r.moo+'|'+r.zone;if(r.id.length===13&&ids.has(r.id)){r.dup='มีในระบบแล้ว (เลขบัตร)';r.match=ids.get(r.id)}else if(names.has(nk)){r.dup='มีในระบบแล้ว (ชื่อ)';r.match=names.get(nk)}
     else if(r.id.length===13&&seen.has(r.id))r.dup='ซ้ำในไฟล์';if(r.id.length===13)seen.add(r.id)});
   // osm
   const om={};IMP.recs.forEach(r=>{if(r.osm){const k=r.zone+'|'+r.moo+'|'+r.osm;(om[k]=om[k]||{zone:r.zone,moo:r.moo,name:r.osm,n:0}).n++}});
@@ -490,10 +498,11 @@ function renderImpPrev(){
 $('impSkipDup').onchange=renderImpResult;$('impOnlyBad').onchange=renderImpPrev;
 $('impGo').onclick=async()=>{
   const go=IMP.recs.filter(r=>!($('impSkipDup').checked&&r.dup));if(!go.length)return;
-  if(!confirm('นำเข้า '+go.length+' คน เข้าแท็บ คน ใน Google Sheets ใช่ไหม'))return;
+  const yr=IMP.year,had=new Set(DB['สำรวจรายปี'].filter(x=>x[0]===yr).map(x=>x[1]));
+  if(!confirm('ทะเบียนปีงบ '+yr+'\nเพิ่มชื่อใหม่ '+go.length+' คน และบันทึกว่ามีชื่อในทะเบียนปี '+yr+' ใช่ไหม'))return;
   const btn=$('impGo');btn.disabled=true;$('impGoMsg').textContent='กำลังนำเข้า…';
   try{
-    const nw=IMP.osmList.filter(o=>o.isNew),fy=DB.set['ปีงบปัจจุบัน']||'';
+    const nw=IMP.osmList.filter(o=>o.isNew),fy=IMP.year;
     if(nw.length)await api('/values/'+encodeURIComponent('ละแวก_อสม!A1')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({values:nw.map(o=>[o.code,o.zone,o.moo,o.name,'ใช่',fy,'','นำเข้าจากไฟล์เดิม'])})});
     const words=Object.entries(IMP.dzMap).filter(([k])=>IMP.unk[k]).map(([k,c])=>[IMP.unk[k].w,c]);
     if(words.length)await api('/values/'+encodeURIComponent('คำโรคนำเข้า!A1')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({values:words})});
@@ -501,9 +510,12 @@ $('impGo').onclick=async()=>{
     if(ex&&$('impDelEx').checked&&!$('impDelExWrap').classList.contains('hidden'))await api('/values/'+encodeURIComponent('คน!A'+ex._row+':Q'+ex._row)+':clear',{method:'POST',body:'{}'});
     let n=DB.people.reduce((m,x)=>Math.max(m,+(x['รหัสคน'].replace(/\D/g,''))||0),0);
     const code=r=>(IMP.osmList.find(o=>o.name===r.osm&&o.moo===r.moo&&o.zone===r.zone)||{}).code||'';
-    const rows=go.map(r=>{n++;return['E'+String(n).padStart(5,'0'),r.prefix,r.fn,r.ln,r.sex,r.birth,r.yo?'ใช่':'',r.id,r.phone,r.house,r.moo,r.zone,code(r),recDz(r).join(','),r.stat,'',['นำเข้าจากไฟล์เดิม',...r.note].join(' · ')]});
+    const rows=go.map(r=>{n++;r.pid='E'+String(n).padStart(5,'0');return[r.pid,r.prefix,r.fn,r.ln,r.sex,r.birth,r.yo?'ใช่':'',r.id,r.phone,r.house,r.moo,r.zone,code(r),recDz(r).join(','),r.stat,yr,['นำเข้าจากไฟล์ปีงบ '+yr,...r.note].join(' · ')]});
+    const now=new Date(),stamp=pad(now.getDate())+'/'+pad(now.getMonth()+1)+'/'+(now.getFullYear()+543);
+    const sv=[];IMP.recs.forEach(r=>{const id=r.pid||r.match;if(id&&!had.has(id)){had.add(id);sv.push([yr,id,code(r),r.stat,'','','',stamp,'นำเข้าจากไฟล์ทะเบียนปีงบ '+yr])}});
     for(let i=0;i<rows.length;i+=1000)await api('/values/'+encodeURIComponent('คน!A1')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({values:rows.slice(i,i+1000)})});
-    await loadAll();render();$('impGoMsg').innerHTML='<span class="ok">✓ นำเข้าแล้ว '+rows.length+' คน'+(nw.length?' · เพิ่ม อสม '+nw.length+' คน':'')+'</span>';toast('นำเข้าเสร็จแล้ว');
+    for(let i=0;i<sv.length;i+=1000)await api('/values/'+encodeURIComponent('สำรวจรายปี!A1')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',body:JSON.stringify({values:sv.slice(i,i+1000)})});
+    await loadAll();render();$('impGoMsg').innerHTML='<span class="ok">✓ ปีงบ '+yr+': เพิ่มชื่อใหม่ '+rows.length+' คน · บันทึกทะเบียนปีนี้ '+sv.length+' คน'+(nw.length?' · เพิ่ม อสม '+nw.length+' คน':'')+'</span>';toast('นำเข้าเสร็จแล้ว');
     IMP.recs.forEach(r=>r.dup='นำเข้าแล้ว');btn.textContent='นำเข้าเรียบร้อย';
   }catch(e){$('impGoMsg').innerHTML='<span class="bad">นำเข้าไม่สำเร็จ: '+esc(e.message)+'</span> ถ้ามีบางส่วนเข้าไปแล้ว ให้กดโหลดข้อมูลใหม่ แล้วตรวจข้อมูลอีกรอบ ระบบจะข้ามคนที่เข้าแล้ว';btn.disabled=false}
 };
