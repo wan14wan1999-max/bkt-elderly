@@ -495,7 +495,8 @@ function renderImpPrev(){
    L.map(r=>`<tr style="${r.dup&&$('impSkipDup').checked?'opacity:.5':''}"><td style="white-space:nowrap">${esc(r.sheet)} · ${r.row}</td><td style="white-space:nowrap">${esc(r.prefix+r.fn+' '+r.ln)}</td><td>${esc(r.house)}</td><td style="white-space:nowrap">${esc(r.birth)}${r.yo?'*':''}</td><td style="white-space:nowrap">${esc(fmtId(r.id,true))}</td><td>${esc(r.phone)}</td><td>${esc(recDz(r).map(dzName).join(', '))}</td><td>${esc(r.osm)}</td><td>${r.dup?`<span class="warn">${esc(r.dup)}</span> `:''}${r.issues.map(i=>`<span class="${/บัตร|13|ตรวจสอบ/.test(i)?'bad':'warn'}">${esc(i)}</span>`).join(' · ')}</td></tr>`).join('')+
    '</tbody>'+(IMP.recs.length>400?'<caption style="caption-side:bottom;padding:8px" class="muted">แสดง 400 แถวแรก</caption>':'');
 }
-$('impSkipDup').onchange=renderImpResult;$('impOnlyBad').onchange=renderImpPrev;
+$('impSkipDup').onchange=renderImpResult;
+['impYear','impHdr'].forEach(id=>$(id).addEventListener('input',()=>{if(!$('impStep3').classList.contains('hidden')){$('impStep3').classList.add('hidden');toast('เปลี่ยนค่าแล้ว กด ตรวจข้อมูล ใหม่อีกครั้ง')}}));$('impOnlyBad').onchange=renderImpPrev;
 $('impGo').onclick=async()=>{
   const go=IMP.recs.filter(r=>!($('impSkipDup').checked&&r.dup));if(!go.length)return;
   const yr=IMP.year,had=new Set(DB['สำรวจรายปี'].filter(x=>x[0]===yr).map(x=>x[1]));
